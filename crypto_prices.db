@@ -1,0 +1,95 @@
+#link:https://coinmarketcap.com/currencies/bitcoin/
+
+
+import requests
+import sqlite3
+from bs4 import BeautifulSoup
+import re
+DB_FILE = "crypto_prices.db"
+URL_FILE = "links.txt"   # text file containing URL
+def initialize_database():
+    connection = sqlite3.connect(DB_FILE)
+    cursor = connection.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS btc_prices(
+            record_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            value TEXT,
+            source_link TEXT)""")
+    connection.commit()
+    connection.close()
+def fetch_price(page_link):
+    headers = {"User-Agent": "Mozilla/5.0"}
+    response = requests.get(page_link, headers=headers)
+    soup = BeautifulSoup(response.text, "html.parser")
+    price_tag = soup.select_one("div.priceValue span")
+    if not price_tag:
+        price_tag = soup.find("span", string=re.compile(r"\$"))
+    if price_tag:
+        return price_tag.text.strip()
+    return None
+def save_price(cost, page_link):
+    connection = sqlite3.connect(DB_FILE)
+    cursor = connection.cursor()
+    cursor.execute(
+        "INSERT INTO btc_prices(value, source_link) VALUES(?, ?)",
+        (cost, page_link))
+    connection.commit()
+    connection.close()
+def read_database():
+    connection = sqlite3.connect(DB_FILE)
+    cursor = connection.cursor()
+    cursor.execute("SELECT * FROM btc_prices")
+    result = cursor.fetchall()
+    connection.close()
+    return result
+def clear_database():
+    connection = sqlite3.connect(DB_FILE)
+    cursor = connection.cursor()
+    cursor.execute("DELETE FROM btc_prices")
+    connection.commit()
+    connection.close()
+def load_url_from_file():
+    try:
+        with open(URL_FILE, "r", encoding="utf-8") as file:
+            link = file.read().strip()
+            return link
+    except FileNotFoundError:
+        print(f"File {URL_FILE} is missing.")
+        return None
+def main():
+    initialize_database()
+    while True:
+        print("1 — Get BTC price from file")
+        print("2 — View database contents")
+        print("3 — Clear the database completely")
+        print("0 — Exit the program")
+        user_choice = input("Select an option: ")
+        if user_choice == "1":
+            loaded_url = load_url_from_file()
+            if not loaded_url:
+                print("Failed to read the URL.")
+                continue
+            btc_price = fetch_price(loaded_url)
+            if btc_price:
+                print(f"Current BTC price: {btc_price}")
+                save_price(btc_price, loaded_url)
+            else:
+                print("Error: Price information not found.")
+        elif user_choice == "2":
+            rows = read_database()
+            if rows:
+                print("Stored records:")
+                for row in rows:
+                    print(row)
+            else:
+                print("The database is empty.")
+        elif user_choice == "3":
+            clear_database()
+            print("The database has been cleared.")
+        elif user_choice == "0":
+            print("Exiting program...")
+            break
+        else:
+            print("Unrecognized command.")
+if __name__ == "__main__":
+    main()
